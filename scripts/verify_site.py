@@ -287,6 +287,24 @@ def race_network_issues(source: str) -> list[str]:
     return network_issues(checked)
 
 
+def character_network_issues(source: str, *, renderer: bool = False) -> list[str]:
+    """캐릭터의 공개 그림 요청 또는 손님 외형 초안만 제한적으로 허용한다.
+
+    인증·성장 데이터는 기존 API 검사를 그대로 적용한다. 검토한 단일 호출을
+    정규화하며 다른 저장소 접근·동적 fetch가 추가되면 일반 검사에서 실패한다.
+    """
+    if renderer:
+        guard = "new URL(base).origin !== new URL(globalThis.location?.href || 'http://localhost/').origin || !base.endsWith('/')"
+        call = "fetch(new URL('manifest.json', base),"
+        if guard not in source or source.count(call) != 1:
+            return ['캐릭터 그림의 같은 출처·고정 manifest 요청 가드 확인 필요'] + network_issues(source)
+        return network_issues(source.replace(call, "fetch('/api/character-art-check',", 1))
+    required = ["export const DRAFT_KEY = 'gracekin-character-draft-v1';", 'storage.getItem(DRAFT_KEY)', 'storage.setItem(DRAFT_KEY, JSON.stringify(data))', 'storage?.removeItem(DRAFT_KEY)', 'storage = window.localStorage;']
+    if not all(snippet in source for snippet in required):
+        return ['캐릭터 손님 초안의 전용 키·읽기·쓰기 경계 확인 필요'] + network_issues(source)
+    return network_issues(source.replace('storage = window.localStorage;', 'storage = null;', 1))
+
+
 def host_router_issues(source: str) -> list[str]:
     """고정된 커뮤니티 호스트 이동 파일에는 API 호출이나 외부 목적지 추가를 허용하지 않는다."""
     issues = network_issues(source)
@@ -493,6 +511,10 @@ def verify(root: Path) -> Report:
     dockerignore = root / '.dockerignore'
     check(dockerignore.is_file(), '운영 패키지 허용 목록 없음')
     docker_allowed = {line.strip()[1:] for line in dockerignore.read_text().splitlines() if line.strip().startswith('!')} if dockerignore.is_file() else set()
+    for folder in ('character', 'assets/character', 'server/character'):
+        if folder + '/**' in docker_allowed and folder + '/' in docker_allowed:
+            for path in (root / folder).rglob('*'):
+                docker_allowed.add(path.relative_to(root).as_posix() + ('/' if path.is_dir() else ''))
     dockerfile = root / 'Dockerfile'
     check(dockerfile.is_file(), '운영 이미지 Dockerfile 없음')
     copied = docker_copy_roots(dockerfile.read_text()) if dockerfile.is_file() else set()
@@ -530,7 +552,7 @@ def verify(root: Path) -> Report:
         rel = path.relative_to(root)
         check(not page.errors, f'{rel}: HTML 구조 오류 ({"; ".join(page.errors)})')
         scripts = [attrs for tag, attrs in page.tags if tag == 'script' and attrs.get('src') == 'https://cloud.umami.is/script.js']
-        if path.is_relative_to(root / 'account') or path == root / 'community/bug-report/index.html':
+        if path.is_relative_to(root / 'account') or path.is_relative_to(root / 'character') or path == root / 'community/bug-report/index.html':
             check(not scripts, f'{rel}: 계정·비공개 제보 화면에 외부 통계 스크립트가 있음')
             external_scripts = [attrs for tag, attrs in page.tags if tag == 'script' and urlsplit(attrs.get('src', '')).netloc]
             check(not external_scripts, f'{rel}: 계정·비공개 제보 화면에 외부 스크립트가 있음')
@@ -630,15 +652,17 @@ def verify(root: Path) -> Report:
               f'{relative}: 현재 페이지 탭 표시 불일치')
         logos = [attrs for tag, attrs in page.tags if tag == 'img' and attrs.get('alt') == 'Gracekin Games']
         check(len(logos) == 1 and logos[0].get('src') == '/assets/brand/logo-600.png', f'{relative}: 새 영문 로고 누락')
+    # 준비 안내 쪽(598ae07)을 캐릭터 구현 계약의 실제 만들기 화면으로 바꿨다. 머리말·바닥글·noindex 규칙은 그대로 둔다.
     character = pages.get(root / 'character/index.html')
     if character:
         check(any(tag == 'meta' and attrs.get('name') == 'robots' and attrs.get('content') == 'noindex'
-                  for tag, attrs in character.tags), '캐릭터 준비: noindex 누락')
-        check(len(character.headings) == 1 and character.headings[0]['text'].strip() == '캐릭터 만들기',
-              '캐릭터 준비: 제목 불일치')
-        for label, href in [('모든 게임 둘러보기', '/games/'), ('커뮤니티 새 소식 보기', 'https://community.gracekingames.com/community/')]:
-            check(any(link.get('href') == href and link['text'].strip() == label for link in character.links),
-                  f'캐릭터 준비: {label} 링크 누락')
+                  for tag, attrs in character.tags), '캐릭터 화면: noindex 누락')
+        check(len(character.headings) == 1 and character.headings[0]['text'].strip() == '나의 꼬마 모험가',
+              '캐릭터 화면: 제목 불일치')
+        check(any(tag == 'script' and attrs.get('type') == 'module' and attrs.get('src') == '/assets/character/character.js'
+                  for tag, attrs in character.tags), '캐릭터 화면: 만들기 스크립트 연결 누락')
+        check(any(link.get('href') == '/account/?view=signin' and link['text'].strip() == '로그인하고 돌아오기' for link in character.links),
+              '캐릭터 화면: 로그인하고 돌아오기 링크 누락')
 
     catalog = pages.get(root / 'games/index.html')
     if catalog:
@@ -752,7 +776,10 @@ def verify(root: Path) -> Report:
         rel = path.relative_to(root)
         check(not any(pattern.search(content) for pattern in SECRET_PATTERNS), f'{rel}: 민감정보 의심 패턴 발견 (원문 비노출)')
         if path.suffix == '.js':
-            issues = race_network_issues(content) if rel.as_posix() == 'assets/slime-race/race.js' else network_issues(content, allow_summary=rel.as_posix() == 'assets/shared/account-header.js')
+            if rel.as_posix() in {'assets/character/character.js', 'assets/character/render.js'}:
+                issues = character_network_issues(content, renderer=rel.name == 'render.js')
+            else:
+                issues = race_network_issues(content) if rel.as_posix() == 'assets/slime-race/race.js' else network_issues(content, allow_summary=rel.as_posix() == 'assets/shared/account-header.js')
             for issue in issues:
                 check(False, f'{rel}: {issue}')
         if path.suffix == '.css':

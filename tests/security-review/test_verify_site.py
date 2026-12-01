@@ -254,8 +254,8 @@ class StoreLaunchTests(unittest.TestCase):
         filters = ''.join(f'<button data-filter="{category}" aria-pressed="false">{label}</button>' for category, label in [('all', '전체'), ('puzzle', '퍼즐'), ('card', '카드 대전'), ('board', '보드게임')])
         self.write('games/index.html', cards + filters + '<div id="board-empty">보드게임은 준비 중이에요. 첫 게임이 열리면 커뮤니티 새 소식으로 알려 드릴게요.</div><a href="https://community.gracekingames.com/community/">커뮤니티</a>' + '<footer>' + self.DELETION + '<a href="/privacy/">개인정보처리방침</a></footer>')
         self.write('privacy/index.html', ''.join(f'<a href="{url}">방침</a>' for url in SITE.PRIVACY_URLS) + '<footer>' + self.DELETION + '<a href="/privacy/">개인정보처리방침</a></footer>')
-        self.write('character/index.html', '<meta name="robots" content="noindex"><h1>캐릭터 만들기</h1>'
-                   '<a href="/games/">모든 게임 둘러보기</a><a href="https://community.gracekingames.com/community/">커뮤니티 새 소식 보기</a>'
+        self.write('character/index.html', '<meta name="robots" content="noindex"><h1>나의 꼬마 모험가</h1>'
+                   '<script type="module" src="/assets/character/character.js"></script><a href="/account/?view=signin">로그인하고 돌아오기</a>'
                    '<footer>' + self.DELETION + '<a href="/privacy/">개인정보처리방침</a></footer>')
         for relative in ('index.html', 'games/index.html', 'privacy/index.html', 'character/index.html'):
             tabs = ''.join(f'<a href="{url}"' + (' aria-current="page"' if relative == 'games/index.html' and label == '모든 게임' else '')
@@ -290,7 +290,7 @@ class StoreLaunchTests(unittest.TestCase):
     def launch_failures(self):
         # 자산·계정 API가 없는 최소 문서 픽스처에서 출시 동선 검사만 확인한다.
         return [failure for failure in SITE.verify(self.root).failures
-                if any(marker in failure for marker in ('웹 체험 링크', 'Google Play 스토어', '계정 삭제 안내', '필수 페이지 없음: community/account-deletion/index.html', '대문:', '게임 목록:', '방침 안내:', '통합 개인정보처리방침', '상단 네 탭', '상단 탭', '계정 탭 상태', '현재 페이지 탭', '새 영문 로고', '로고:', '캐릭터 준비:', '필수 페이지 없음: character/index.html'))]
+                if any(marker in failure for marker in ('웹 체험 링크', 'Google Play 스토어', '계정 삭제 안내', '필수 페이지 없음: community/account-deletion/index.html', '대문:', '게임 목록:', '방침 안내:', '통합 개인정보처리방침', '상단 네 탭', '상단 탭', '계정 탭 상태', '현재 페이지 탭', '새 영문 로고', '로고:', '캐릭터 화면:', '필수 페이지 없음: character/index.html'))]
 
     def test_pending_store_and_web_trial_links_are_allowed(self):
         self.assertEqual(self.launch_failures(), [])
@@ -380,19 +380,19 @@ class StoreLaunchTests(unittest.TestCase):
             self.assertTrue(any('상단 네 탭' in failure for failure in self.launch_failures()))
             self.write(relative, original)
 
-    def test_character_requires_page_noindex_heading_and_both_links(self):
+    def test_character_requires_page_noindex_heading_script_and_login_link(self):
         relative = 'character/index.html'
         original = (self.root / relative).read_text()
         (self.root / relative).unlink()
         self.assertIn(f'필수 페이지 없음: {relative}', self.launch_failures())
         for before, after, expected in [
             ('content="noindex"', 'content="index"', 'noindex'),
-            ('<h1>캐릭터 만들기</h1>', '', '제목'),
-            ('모든 게임 둘러보기', '다른 문구', '모든 게임 둘러보기'),
-            ('커뮤니티 새 소식 보기', '다른 문구', '커뮤니티 새 소식 보기'),
+            ('<h1>나의 꼬마 모험가</h1>', '', '제목'),
+            ('type="module" src="/assets/character/character.js"', 'src="/assets/character/other.js"', '만들기 스크립트'),
+            ('로그인하고 돌아오기', '다른 문구', '로그인하고 돌아오기'),
         ]:
             self.write(relative, original.replace(before, after))
-            self.assertTrue(any('캐릭터 준비:' in failure and expected in failure for failure in self.launch_failures()))
+            self.assertTrue(any('캐릭터 화면:' in failure and expected in failure for failure in self.launch_failures()))
 
     def test_home_rejects_wrong_picture_order_and_default(self):
         original = (self.root / 'index.html').read_text()
