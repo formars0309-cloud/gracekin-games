@@ -78,7 +78,8 @@ try {
     const shot = async (label, control = page) => {
       if (captures) await control.screenshot({ path: join(captures, member.device + '-' + label + '.jpg'), quality: 90 });
     };
-    await page.goto(app.origin);
+    // 공방 진입은 대문이 단추 하나로 바뀌면서 게임 목록 화면으로 옮겼다.
+    await page.goto(app.origin + '/games/');
     await press(page.getByRole('link', { name: /캐릭터 만들기/ }));
     await page.waitForURL(app.origin + '/games/avatar/');
     assert.match(await page.title(), /캐릭터 만들기/);

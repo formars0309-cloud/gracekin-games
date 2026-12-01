@@ -243,7 +243,8 @@ try {
   });
   await redirected.route(/https:\/\/(cloud\.umami\.is|fonts\.)/, route => route.abort());
   const entry = await redirected.newPage();
-  await entry.goto('https://gracekingames.com/');
+  // 공방 진입은 대문이 단추 하나로 바뀌면서 게임 목록 화면으로 옮겼다.
+  await entry.goto('https://gracekingames.com/games/');
   await entry.getByRole('link', { name: /캐릭터 만들기/ }).click();
   await entry.waitForURL('https://community.gracekingames.com/games/avatar/');
   await entry.locator('#avatar-view canvas').waitFor();

@@ -31,6 +31,11 @@ try {
   await mkdir(join(runtime,'assets/character'),{recursive:true});
   await cp(join(serverRoot,'server'),join(runtime,'server'),{recursive:true});
   await cp(join(serverRoot,'assets/character/model.js'),join(runtime,'assets/character/model.js'));
+  // 통합 서버는 공방 모델과 마을 지도도 서버 사본 옆에서 읽는다.
+  for (const shared of ['assets/avatar/model.js','assets/village/maps/plaza.json']) {
+    await mkdir(join(runtime,shared,'..'),{recursive:true});
+    await cp(join(serverRoot,shared),join(runtime,shared));
+  }
   await writeFile(join(runtime,'package.json'),'{"type":"module"}\n');
   await symlink(join(root,'node_modules'),join(runtime,'node_modules'),'dir');
   const { startServer } = await import(pathToFileURL(join(runtime,'server/app.js')));
