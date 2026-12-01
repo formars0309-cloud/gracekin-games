@@ -173,11 +173,10 @@ dialog::backdrop { background: #081218c9; }
 @media (max-width: 375px) { .intro { flex-wrap: wrap; } .scene { min-height: 220px; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; transition-duration: 0s !important; } }
 
+/* 휴대폰에서는 그림판을 위에 붙이지 않는다. 붙여 두면 아래로 내린 수첩과 편집 단추를 덮어 누를 수 없다. */
 @media (max-width: 700px) and (min-height: 700px) {
   .bench { display: block; }
-  .showcase { position: sticky; top: 0; z-index: 2; }
   .editor { margin-top: 12px; }
-  .editor button, .editor input { scroll-margin-top: calc(34svh + 106px); }
 }
 
 .export-panel {
