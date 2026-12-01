@@ -252,7 +252,8 @@ class StoreLaunchTests(unittest.TestCase):
                    + ', '.join(f'/assets/home/hero-pano-{size}.webp {size}w' for size in (1920, 2560, 3840, 5120)) + '"></picture>')
         self.write('index.html', f'{picture}<main>{hero}</main><footer>{self.DELETION}<a href="/privacy/">개인정보처리방침</a></footer>')
         filters = ''.join(f'<button data-filter="{category}" aria-pressed="false">{label}</button>' for category, label in [('all', '전체'), ('puzzle', '퍼즐'), ('card', '카드 대전'), ('board', '보드게임')])
-        self.write('games/index.html', cards + filters + '<div id="board-empty">보드게임은 준비 중이에요. 첫 게임이 열리면 커뮤니티 새 소식으로 알려 드릴게요.</div><a href="https://community.gracekingames.com/community/">커뮤니티</a>' + '<footer>' + self.DELETION + '<a href="/privacy/">개인정보처리방침</a></footer>')
+        avatar = '<a href="/games/avatar/" data-umami-event="homepage-avatar">캐릭터 만들기</a>'
+        self.write('games/index.html', cards + avatar + filters + '<div id="board-empty">보드게임은 준비 중이에요. 첫 게임이 열리면 커뮤니티 새 소식으로 알려 드릴게요.</div><a href="https://community.gracekingames.com/community/">커뮤니티</a>' + '<footer>' + self.DELETION + '<a href="/privacy/">개인정보처리방침</a></footer>')
         self.write('privacy/index.html', ''.join(f'<a href="{url}">방침</a>' for url in SITE.PRIVACY_URLS) + '<footer>' + self.DELETION + '<a href="/privacy/">개인정보처리방침</a></footer>')
         self.write('character/index.html', '<meta name="robots" content="noindex"><h1>나의 꼬마 모험가</h1>'
                    '<script type="module" src="/assets/character/character.js"></script><a href="/account/?view=signin">로그인하고 돌아오기</a>'
@@ -294,6 +295,14 @@ class StoreLaunchTests(unittest.TestCase):
 
     def test_pending_store_and_web_trial_links_are_allowed(self):
         self.assertEqual(self.launch_failures(), [])
+
+    def test_avatar_entry_must_open_the_workshop_on_the_current_host(self):
+        self.change('games/index.html', 'href="/games/avatar/"', 'href="https://community.gracekingames.com/games/avatar/"')
+        self.assertIn('게임 목록: 캐릭터 만들기 진입 링크 누락 또는 대상 불일치', self.launch_failures())
+
+    def test_avatar_renderer_dependency_requires_docker_permission(self):
+        self.write('assets/avatar/art/pose.js', 'export const pose = {};')
+        self.assertIn('assets/avatar/art/pose.js: 공방 자산의 운영 패키지 허용 누락', SITE.verify(self.root).failures)
 
     def test_home_rejects_remaining_race_section_and_references(self):
         original = (self.root / 'index.html').read_text()

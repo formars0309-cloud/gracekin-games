@@ -333,7 +333,7 @@ FONT_STYLESHEET = 'assets/shared/fonts.css'
 FONT_PAGES = frozenset({
     'index.html', 'games/index.html', 'privacy/index.html', 'character/index.html', 'account/index.html', 'account/admin/index.html', 'community/index.html',
     'community/bug-report/index.html', 'community/privacy/index.html', 'community/terms/index.html',
-    'games/slimeline/index.html', 'games/gyeongguk/index.html',
+    'games/slimeline/index.html', 'games/gyeongguk/index.html', 'games/avatar/index.html',
 })
 FONT_VARIABLE = re.compile(r'var\(\s*--font-[a-z][a-z0-9-]*\s*\)', re.I)
 GOOGLE_FONT_HOSTS = {'fonts.googleapis.com', 'fonts.gstatic.com'}
@@ -525,6 +525,10 @@ def verify(root: Path) -> Report:
     for path in sorted((root / 'server').glob('*.js')):
         check(docker_allows(path.relative_to(root), docker_allowed), f'{path.relative_to(root)}: 운영 패키지에서 서버 파일 누락')
     required = [root / 'index.html', root / 'games/index.html', root / 'privacy/index.html', root / 'character/index.html', root / 'community/index.html', root / 'community/privacy/index.html', root / 'community/terms/index.html', root / 'community/account-deletion/index.html', root / 'account/index.html', root / 'account/admin/index.html', root / 'community/bug-report/index.html'] + [root / f'games/{game}/index.html' for game in GAME_URLS]
+    required.append(root / 'games/avatar/index.html')
+    for path in sorted((root / 'assets/avatar').rglob('*')):
+        if path.is_file():
+            check(docker_allows(path.relative_to(root), docker_allowed), f'{path.relative_to(root)}: 공방 자산의 운영 패키지 허용 누락')
     for path in required:
         check(path.is_file(), f'필수 페이지 없음: {path.relative_to(root)}')
     paths = [root / 'index.html'] + sorted((root / 'character').glob('**/*.html')) + sorted((root / 'privacy').glob('**/*.html')) + sorted((root / 'games').glob('**/*.html')) + sorted((root / 'community').glob('**/*.html')) + sorted((root / 'account').glob('**/*.html'))
@@ -666,6 +670,10 @@ def verify(root: Path) -> Report:
 
     catalog = pages.get(root / 'games/index.html')
     if catalog:
+        # 아바타 공방 진입은 대문의 게임 목록과 함께 이 화면으로 옮겼다(대문은 단추 하나만 둔다).
+        avatar_links = [link for link in catalog.links if link.get('data-umami-event') == 'homepage-avatar']
+        check(len(avatar_links) == 1 and avatar_links[0].get('href') == '/games/avatar/'
+              and '캐릭터 만들기' in avatar_links[0]['text'], '게임 목록: 캐릭터 만들기 진입 링크 누락 또는 대상 불일치')
         for game, url in GAME_URLS.items():
             links = [link for link in catalog.links if link.get('href') == f'/games/{game}/']
             check(len(links) == 2 and {link.get('data-umami-event-from') for link in links} == {'card-image', 'card-button'}, f'게임 목록: {game} 게임 소개 진입 위치·개수 불일치')
