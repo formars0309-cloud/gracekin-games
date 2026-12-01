@@ -16,8 +16,9 @@ const put = (app, cookie, revision, character) => request(app, api, { method: 'P
 async function fixture(t, options = {}) {
   const folder = await mkdtemp(join(tmpdir(), 'gracekin-avatar-'));
   const mailbox = [];
+  // 아바타 API와 공방 화면은 비공개 시험판 설정에서만 열린다.
   const settings = {
-    port: 0, dataDir: folder, mailer: async mail => mailbox.push(mail),
+    port: 0, privatePreview: true, dataDir: folder, mailer: async mail => mailbox.push(mail),
     guardianReplyTo: 'guardian@example.test', rateLimit: { authMax: 80 }, ...options,
   };
   let app, db;

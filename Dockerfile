@@ -19,7 +19,6 @@ COPY index.html ./index.html
 COPY games/ ./games/
 COPY community/ ./community/
 COPY account/ ./account/
-COPY village/ ./village/
 COPY privacy/ ./privacy/
 COPY character/ ./character/
 COPY scripts/guardian-review.mjs ./scripts/guardian-review.mjs

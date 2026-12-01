@@ -10,7 +10,7 @@ import { request } from './account-helpers.js';
 const exec = promisify(execFile);
 const root = fileURLToPath(new URL('../', import.meta.url));
 
-test('Docker 허용 목록으로 만든 임시 운영 파일에서 캐릭터 정적 파일과 API를 제공한다', async () => {
+test('Docker 허용 목록으로 만든 임시 운영 파일은 캐릭터 정적 파일을 제공하고, 캐릭터 API는 비공개 시험판 설정에서만 연다', async () => {
   const folder = await mkdtemp(join(tmpdir(), 'character-package-'));
   const output = join(folder, 'app'); await mkdir(output);
   let app;
@@ -40,13 +40,23 @@ test('Docker 허용 목록으로 만든 임시 운영 파일에서 캐릭터 정
       await mkdir(dirname(join(output, path)), { recursive: true }); await writeFile(join(output, path), content);
     }
     assert.ok(allowed('assets/character/model.js')); assert.ok(allowed('server/character/index.js'));
+    // 비공개 시험판 화면(preview/)은 운영 이미지에 들어가지 않는다.
+    assert.equal(files.some(path => path.startsWith('preview/') && allowed(path) && copied(path)), false);
+    assert.equal(allowed('preview/character/index.html'), false); assert.equal(allowed('games/avatar/index.html'), false); assert.equal(allowed('village/index.html'), false);
     assert.equal(allowed('reports/비공개.md'), false); assert.equal(allowed('test/character-api.test.js'), false); assert.equal(allowed('.data/community.sqlite'), false);
     await exec('npm', ['ci', '--omit=dev', '--ignore-scripts', '--no-audit', '--no-fund'], { cwd: output });
     const { startServer } = await import(pathToFileURL(join(output, 'server/app.js')));
     app = await startServer({ port: 0, rootDir: output, dataDir: join(folder, 'data'), grainRewardsStartTimer: false, env: {} });
     for (const path of ['/character/', '/assets/character/model.js', '/assets/character/parts/body/placeholder.webp', '/health']) assert.equal((await request(app, path)).status, 200, path);
-    assert.equal((await request(app, '/api/character/me')).status, 401);
+    // 운영 파일을 설정 없이 띄운 공개 기본값에서는 캐릭터·공방·마을 서버 경로와 화면이 닫혀 있다.
+    for (const path of ['/api/character/me', '/api/avatar/me', '/api/village/session', '/games/avatar/', '/village/']) assert.equal((await request(app, path)).status, 404, path);
     assert.equal((await request(app, '/server/character/index.js')).status, 404);
     assert.match((await request(app, '/assets/character/model.js')).headers['content-type'], /javascript/);
+    // 같은 운영 파일을 비공개 시험판 설정으로 띄우면 캐릭터 API가 응답한다(로그인 전이라 401).
+    await app.close(); app = null;
+    app = await startServer({ port: 0, rootDir: output, dataDir: join(folder, 'data'), grainRewardsStartTimer: false, env: {}, privatePreview: true });
+    assert.equal((await request(app, '/character/')).status, 200);
+    assert.equal((await request(app, '/api/character/me')).status, 401);
+    assert.equal((await request(app, '/server/character/index.js')).status, 404);
   } finally { await app?.close(); await rm(folder, { recursive: true, force: true }); }
 });

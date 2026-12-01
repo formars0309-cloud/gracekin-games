@@ -13,12 +13,14 @@
   const game = ['slimeline', 'gyeongguk'].includes(entry.params.get('game')) ? entry.params.get('game') : null;
   const boards = game === 'gyeongguk' ? ['notice', 'free', 'deck', 'strategy'] : ['notice', 'free', 'guide', 'gallery'];
   const board = boards.includes(entry.params.get('board')) ? entry.params.get('board') : 'notice';
-  const fromAvatar = entry.params.get('game') === 'avatar';
+  // 캐릭터·아바타 카드는 비공개 시험판 화면(preview/account/)에만 있다. 공개 화면에서는 카드와 공방 길을 쓰지 않는다.
+  const avatarOpen = Boolean(byId('account-avatar-link'));
+  const fromAvatar = avatarOpen && entry.params.get('game') === 'avatar';
   const communityPath = fromAvatar ? '/community/' : `/community/?${new URLSearchParams({ game: game || 'slimeline', board })}`;
   const studioPath = path => location.hostname === 'community.gracekingames.com' ? `https://gracekingames.com${path}` : path;
   for (const link of document.querySelectorAll('.studio-home-link')) link.href = studioPath('/');
   byId('community-link').href = communityPath;
-  for (const id of ['account-avatar-link', 'signin-avatar-link']) byId(id).href = '/games/avatar/';
+  for (const id of ['account-avatar-link', 'signin-avatar-link']) { const link = byId(id); if (link) link.href = '/games/avatar/'; }
   for (const id of ['back-link', 'guest-link']) byId(id).href = fromAvatar ? '/games/avatar/' : studioPath(game ? `/games/${game}/` : '/');
 
   const errors = {
@@ -389,6 +391,7 @@
   async function loadCharacterCard() {
     const requestId = ++characterRequest, userId = state.user?.id;
     const canvas = byId('member-character-portrait');
+    if (!canvas) return;
     canvas.hidden = true;
     byId('member-character-link').textContent = '캐릭터 만들기';
     byId('member-character-status').textContent = '내 캐릭터를 확인하고 있어요.';
@@ -410,6 +413,7 @@
   let avatarRequest = 0;
   let avatarView;
   function clearAvatar() {
+    if (!avatarOpen) return;
     avatarRequest += 1;
     avatarView?.dispose();
     avatarView = null;
@@ -425,6 +429,7 @@
   }
 
   async function loadAvatar() {
+    if (!avatarOpen) return;
     clearAvatar();
     if (!state.user || state.view !== 'member') return;
     const requestId = avatarRequest;
@@ -458,7 +463,7 @@
       byId('account-avatar-retry').hidden = false;
     }
   }
-  byId('account-avatar-retry').addEventListener('click', loadAvatar);
+  byId('account-avatar-retry')?.addEventListener('click', loadAvatar);
 
   function showMember() {
     byId('member-title').textContent = `${state.user.name}님, 반가워요`;

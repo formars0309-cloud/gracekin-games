@@ -56,7 +56,8 @@ async function compareRender(page, character, mode, actor = page.locator('#avata
 
 let app, browser;
 try {
-  app = await startServer({ dataDir: temporary, port: 0, mailer: async mail => mailbox.push(mail), rateLimit: { authMax: 80 } });
+  // 공방은 비공개 시험판 화면이라 시험판 설정으로 띄운다.
+  app = await startServer({ dataDir: temporary, port: 0, privatePreview: true, mailer: async mail => mailbox.push(mail), rateLimit: { authMax: 80 } });
   const engine = process.env.AVATAR_BROWSER === 'webkit' ? webkit : chromium;
   browser = await engine.launch({ executablePath: process.env.BROWSER_EXECUTABLE || undefined });
   for (const [index, member] of members.entries()) {

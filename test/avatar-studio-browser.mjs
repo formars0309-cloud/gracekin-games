@@ -16,7 +16,8 @@ const captures = process.env.AVATAR_CAPTURE_DIR;
 const mailbox = [];
 let app, browser;
 try {
-  app = await startServer({ port: 0, dataDir: folder, mailer: async mail => mailbox.push(mail), guardianReplyTo: 'guardian@example.test' });
+  // 공방은 비공개 시험판 화면이라 시험판 설정으로 띄운다.
+  app = await startServer({ port: 0, dataDir: folder, privatePreview: true, mailer: async mail => mailbox.push(mail), guardianReplyTo: 'guardian@example.test' });
   browser = await engine.launch({ executablePath: process.env.BROWSER_EXECUTABLE || undefined });
   const errors = [];
   const context = await browser.newContext({ viewport: { width: 1320, height: 890 }, reducedMotion: 'reduce' });

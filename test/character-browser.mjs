@@ -1,12 +1,14 @@
 /* 실제 로컬 서버·격리 DB에서 만들기 → 저장 → 성장·분배를 검증한다.
  * 통합 후: PLAYWRIGHT_MODULE=/절대경로/playwright/index.mjs node test/character-browser.mjs
  * 그림 납품 전: CHARACTER_FIXTURE_ART=1을 붙인다.
- * 서버 통합 전: CHARACTER_SERVER_ROOT=/서버작업자/워크트리를 추가한다.
+ * 서버 통합 전: CHARACTER_SERVER_ROOT=/서버작업자/워크트리를 추가한다. 그 폴더에는 server/와 assets/character/model.js가 있으면 된다.
+ * 실제 만들기 화면은 비공개 시험판 화면(preview/)이므로 통합 서버는 시험판 설정으로 띄우고,
+ * 시험판 설정을 모르는 통합 전 서버에는 공개 화면에 preview/를 겹친 임시 폴더를 화면 뿌리로 넘긴다.
  * 운영 API·DB는 사용하지 않는다. 임시 서버 사본과 DB는 종료할 때 제거한다.
  */
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
-import { mkdtemp, mkdir, readFile, writeFile, cp, symlink, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, readdir, writeFile, cp, symlink, rm, access } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { resolve, join } from 'node:path';
 import { pathToFileURL, fileURLToPath } from 'node:url';
@@ -31,8 +33,12 @@ try {
   await mkdir(join(runtime,'assets/character'),{recursive:true});
   await cp(join(serverRoot,'server'),join(runtime,'server'),{recursive:true});
   await cp(join(serverRoot,'assets/character/model.js'),join(runtime,'assets/character/model.js'));
-  // 통합 서버는 공방 모델과 마을 지도도 서버 사본 옆에서 읽는다.
-  for (const shared of ['assets/avatar/model.js','assets/village/maps/plaza.json']) {
+  // 통합 서버는 공방 모델과 마을 지도도 서버 사본 옆에서 읽는다. 서버 사본에 그 기능이 들어 있을 때만 자료를 요구한다.
+  // 통합 전 캐릭터 서버(공방·마을 없음)는 자료 없이 그대로 돌고, 기능이 있는데 자료가 빠진 서버 폴더는 여기서 실패한다.
+  const exists = path => access(path).then(() => true,() => false);
+  for (const [feature,module,shared] of [['아바타 공방','server/avatar.js','assets/avatar/model.js'],['마을','server/village','assets/village/maps/plaza.json']]) {
+    if (!await exists(join(serverRoot,module))) continue;
+    assert.ok(await exists(join(serverRoot,shared)),`서버 폴더에 ${feature} 기능(${module})이 있는데 필수 자료 ${shared}가 없어요.`);
     await mkdir(join(runtime,shared,'..'),{recursive:true});
     await cp(join(serverRoot,shared),join(runtime,shared));
   }
@@ -40,7 +46,20 @@ try {
   await symlink(join(root,'node_modules'),join(runtime,'node_modules'),'dir');
   const { startServer } = await import(pathToFileURL(join(runtime,'server/app.js')));
   const dataDir = join(temporary,'data');
-  app = await startServer({ port:0, rootDir:root, dataDir, nodeEnv:'test', mailer:async mail => mailbox.push(mail), guardianReplyTo:'support@example.test', grainRewardsStartTimer:false, rateLimit:{authMax:200,writeMax:200} });
+  // 통합 서버는 시험판 설정에서만 실제 만들기 화면과 캐릭터 API를 연다.
+  const previewAware = (await readFile(join(runtime,'server/app.js'),'utf8')).includes('privatePreview');
+  let pages = root;
+  if (!previewAware && await exists(join(root,'preview'))) {
+    pages = join(temporary,'pages');
+    await mkdir(pages);
+    const skipped = new Set(['node_modules','reports','docs','test','tests','scripts','server','preview']);
+    for (const entry of await readdir(root,{withFileTypes:true})) {
+      if (entry.name.startsWith('.') || skipped.has(entry.name) || !(entry.isDirectory() || entry.isFile())) continue;
+      await cp(join(root,entry.name),join(pages,entry.name),{recursive:true});
+    }
+    await cp(join(root,'preview'),pages,{recursive:true,force:true});
+  }
+  app = await startServer({ port:0, rootDir:pages, ...(previewAware ? {privatePreview:true} : {}), dataDir, nodeEnv:'test', mailer:async mail => mailbox.push(mail), guardianReplyTo:'support@example.test', grainRewardsStartTimer:false, rateLimit:{authMax:200,writeMax:200} });
   db = new DatabaseSync(join(dataDir,'community.sqlite'));
   await mkdir(captures,{recursive:true});
   browser = await chromium.launch({headless:true,...(process.env.PLAYWRIGHT_EXECUTABLE ? {executablePath:process.env.PLAYWRIGHT_EXECUTABLE} : {})});

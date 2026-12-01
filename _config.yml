@@ -10,6 +10,8 @@ exclude:
   - AGENTS.md
   - CLAUDE.md
   - reports
+  # 비공개 시험판 화면은 로컬 시험판 서버에서만 쓰고 게시하지 않습니다.
+  - preview
   - Dockerfile
   - fly.toml
   - "package*.json"

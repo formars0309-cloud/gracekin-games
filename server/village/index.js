@@ -10,7 +10,7 @@ import { VILLAGES, villageForUser, villageName } from './villages.js';
 
 const CAPACITY = 50, MAX_SPEED = 4, RETAIN_MS = 10 * 60 * 1000;
 
-export async function createVillage({ server, db, auth, root, origin, legacyHosts, production, isAdmin, now = Date.now, trustFlyProxy = false, opensAt }) {
+export async function createVillage({ server, db, auth, root, origin, legacyHosts, production, isAdmin, now = Date.now, trustFlyProxy = false, opensAt, open = true }) {
   const maps = new Map();
   for (const definition of Object.values(VILLAGES)) if (!maps.has(definition.mapPath)) maps.set(definition.mapPath, await loadVillageMap(root, definition.mapPath));
   const villages = new Map(Object.values(VILLAGES).map(definition => [definition.id, { definition, map: maps.get(definition.mapPath), channels: new Map() }]));
@@ -182,7 +182,7 @@ export async function createVillage({ server, db, auth, root, origin, legacyHost
       broadcast(room, event, player.user.id);
     } catch (error) { send(player, { type: 'error', code: error instanceof HttpError ? error.code : 'INTERNAL_ERROR', message: error instanceof HttpError ? error.message : '요청을 처리하지 못했습니다.' }); }
   }
-  function refuse(socket, status) { if (!socket.destroyed) socket.end(`HTTP/1.1 ${status} ${status === 401 ? 'Unauthorized' : status === 503 ? 'Service Unavailable' : 'Forbidden'}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`); }
+  function refuse(socket, status) { if (!socket.destroyed) socket.end(`HTTP/1.1 ${status} ${status === 401 ? 'Unauthorized' : status === 404 ? 'Not Found' : status === 503 ? 'Service Unavailable' : 'Forbidden'}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`); }
   async function upgrade(request, socket, head) {
     const onError = () => {}; socket.on('error', onError);
     const releaseError = () => socket.removeListener('error', onError);
@@ -190,6 +190,8 @@ export async function createVillage({ server, db, auth, root, origin, legacyHost
     const timeout = setTimeout(() => socket.destroy(), 5000); timeout.unref(); pending.add(socket);
     try {
       if (closing || pending.size > 100) { refuse(socket, 503); return; }
+      // 비공개 시험판 설정이 없으면 실시간 연결도 열지 않는다.
+      if (!open) { refuse(socket, 404); return; }
       const path = safePath(request.url || '/');
       if (path !== '/api/village/ws' || request.url !== '/api/village/ws' || request.method !== 'GET' || request.headers.host !== allowedHost || legacyHosts.has(request.headers.host) || ![origin, ...localOrigins].includes(request.headers.origin)) { refuse(socket, 403); return; }
       const ip = trustedClientIP(socket.remoteAddress, request.headers, trustFlyProxy), time = Date.now();
@@ -247,6 +249,7 @@ export async function createVillage({ server, db, auth, root, origin, legacyHost
   async function handle(request, url) {
     const path = url.pathname, admin = path.startsWith('/api/admin/village/');
     if (!path.startsWith('/api/village/') && !admin) return null;
+    if (!open) fail(404, 'NOT_FOUND', '마을 요청을 찾을 수 없습니다.');
     if (!['/api/village/session', '/api/village/map', '/api/village/avatar', '/api/village/blocks', '/api/village/reports', '/api/admin/village/reports', '/api/admin/village/mutes'].includes(path)) fail(404, 'NOT_FOUND', '마을 요청을 찾을 수 없습니다.');
     const { user } = await authenticate(request.headers);
     if (admin && !isAdmin(user)) fail(403, 'ADMIN_REQUIRED', '운영자 권한이 필요합니다.');

@@ -253,13 +253,20 @@ class StoreLaunchTests(unittest.TestCase):
         self.write('index.html', f'{picture}<main>{hero}</main><footer>{self.DELETION}<a href="/privacy/">개인정보처리방침</a></footer>')
         filters = ''.join(f'<button data-filter="{category}" aria-pressed="false">{label}</button>' for category, label in [('all', '전체'), ('puzzle', '퍼즐'), ('card', '카드 대전'), ('board', '보드게임')])
         avatar = '<a href="/games/avatar/" data-umami-event="homepage-avatar">캐릭터 만들기</a>'
-        self.write('games/index.html', cards + avatar + filters + '<div id="board-empty">보드게임은 준비 중이에요. 첫 게임이 열리면 커뮤니티 새 소식으로 알려 드릴게요.</div><a href="https://community.gracekingames.com/community/">커뮤니티</a>' + '<footer>' + self.DELETION + '<a href="/privacy/">개인정보처리방침</a></footer>')
+        # 공개 기본값의 게임 목록에는 공방 진입 링크가 없고, 시험판 게임 목록(preview/)에만 있다.
+        catalog = lambda entry: cards + entry + filters + '<div id="board-empty">보드게임은 준비 중이에요. 첫 게임이 열리면 커뮤니티 새 소식으로 알려 드릴게요.</div><a href="https://community.gracekingames.com/community/">커뮤니티</a>' + '<footer>' + self.DELETION + '<a href="/privacy/">개인정보처리방침</a></footer>'
+        self.write('games/index.html', catalog(''))
+        self.write('preview/games/index.html', catalog(avatar))
         self.write('privacy/index.html', ''.join(f'<a href="{url}">방침</a>' for url in SITE.PRIVACY_URLS) + '<footer>' + self.DELETION + '<a href="/privacy/">개인정보처리방침</a></footer>')
-        self.write('character/index.html', '<meta name="robots" content="noindex"><h1>나의 꼬마 모험가</h1>'
+        # 공개 기본값의 /character/는 main과 같은 준비 안내이고, 실제 만들기 화면은 preview/에 둔다.
+        self.write('character/index.html', '<meta name="robots" content="noindex"><h1>캐릭터 만들기</h1>'
+                   '<a href="/games/">모든 게임 둘러보기</a><a href="https://community.gracekingames.com/community/">커뮤니티 새 소식 보기</a>'
+                   '<footer>' + self.DELETION + '<a href="/privacy/">개인정보처리방침</a></footer>')
+        self.write('preview/character/index.html', '<meta name="robots" content="noindex"><h1>나의 꼬마 모험가</h1>'
                    '<script type="module" src="/assets/character/character.js"></script><a href="/account/?view=signin">로그인하고 돌아오기</a>'
                    '<footer>' + self.DELETION + '<a href="/privacy/">개인정보처리방침</a></footer>')
-        for relative in ('index.html', 'games/index.html', 'privacy/index.html', 'character/index.html'):
-            tabs = ''.join(f'<a href="{url}"' + (' aria-current="page"' if relative == 'games/index.html' and label == '모든 게임' else '')
+        for relative in ('index.html', 'games/index.html', 'privacy/index.html', 'character/index.html', 'preview/games/index.html', 'preview/character/index.html'):
+            tabs = ''.join(f'<a href="{url}"' + (' aria-current="page"' if relative.endswith('games/index.html') and label == '모든 게임' else '')
                            + (' data-umami-event="feedback-form"' if label == '의견 보내기' else '') + f'>{label}</a>'
                            for label, url in SITE.SITE_TABS)
             nav = '<nav>' + tabs + '</nav><div data-account-header data-account-site-tab></div>'
@@ -276,6 +283,9 @@ class StoreLaunchTests(unittest.TestCase):
         for relative in ('community/privacy/index.html', 'community/terms/index.html', 'account/index.html'):
             self.write(relative, self.DELETION)
         self.write('community/account-deletion/index.html', '<main><h1>계정 삭제 안내</h1></main>')
+        for relative in ('preview/games/avatar/index.html', 'preview/village/index.html'):
+            self.write(relative, '<meta name="robots" content="noindex, nofollow"><meta name="referrer" content="no-referrer"><main></main>')
+        self.write('_config.yml', 'exclude:\n  - preview\n')
 
     def write(self, relative, source):
         path = self.root / relative
@@ -291,14 +301,67 @@ class StoreLaunchTests(unittest.TestCase):
     def launch_failures(self):
         # 자산·계정 API가 없는 최소 문서 픽스처에서 출시 동선 검사만 확인한다.
         return [failure for failure in SITE.verify(self.root).failures
-                if any(marker in failure for marker in ('웹 체험 링크', 'Google Play 스토어', '계정 삭제 안내', '필수 페이지 없음: community/account-deletion/index.html', '대문:', '게임 목록:', '방침 안내:', '통합 개인정보처리방침', '상단 네 탭', '상단 탭', '계정 탭 상태', '현재 페이지 탭', '새 영문 로고', '로고:', '캐릭터 화면:', '필수 페이지 없음: character/index.html'))]
+                if any(marker in failure for marker in ('웹 체험 링크', 'Google Play 스토어', '계정 삭제 안내', '필수 페이지 없음: community/account-deletion/index.html', '대문:', '게임 목록:', '방침 안내:', '통합 개인정보처리방침', '상단 네 탭', '상단 탭', '계정 탭 상태', '현재 페이지 탭', '새 영문 로고', '로고:', '캐릭터 준비:', '캐릭터 화면:', '필수 페이지 없음: character/index.html',
+                                                           '비공개 시험판', '비공개 아바타 공방', '비공개 마을', '시험판 화면', '_config.yml'))]
 
     def test_pending_store_and_web_trial_links_are_allowed(self):
         self.assertEqual(self.launch_failures(), [])
 
     def test_avatar_entry_must_open_the_workshop_on_the_current_host(self):
-        self.change('games/index.html', 'href="/games/avatar/"', 'href="https://community.gracekingames.com/games/avatar/"')
-        self.assertIn('게임 목록: 캐릭터 만들기 진입 링크 누락 또는 대상 불일치', self.launch_failures())
+        # 공방 진입 링크는 시험판 게임 목록(preview/)에만 있으므로 그 화면에서 본다.
+        self.change('preview/games/index.html', 'href="/games/avatar/"', 'href="https://community.gracekingames.com/games/avatar/"')
+        self.assertIn('시험판(preview/ 겹침) 게임 목록: 캐릭터 만들기 진입 링크 누락 또는 대상 불일치', self.launch_failures())
+
+    def test_avatar_entry_has_no_arrow_decoration(self):
+        self.change('preview/games/index.html', '>캐릭터 만들기</a>', '>캐릭터 만들기 <span aria-hidden="true">→</span></a>')
+        self.assertIn('시험판(preview/ 겹침) 게임 목록: 캐릭터 만들기 진입 링크에 화살표 장식이 있음', self.launch_failures())
+
+    def test_public_default_keeps_character_workshop_and_village_closed(self):
+        avatar = '<a href="/games/avatar/" data-umami-event="homepage-avatar">캐릭터 만들기</a>'
+        original = (self.root / 'games/index.html').read_text()
+        self.write('games/index.html', original.replace('<footer>', avatar + '<footer>'))
+        failures = self.launch_failures()
+        self.assertIn('게임 목록: 공개 기본값에 캐릭터 만들기 공방 진입 링크가 있음', failures)
+        self.assertIn('games/index.html: 비공개 아바타 공방 진입 링크 발견', failures)
+        self.write('games/index.html', original)
+        for relative, link, expected in [
+            ('index.html', '<a href="/village/">마을</a>', 'index.html: 비공개 마을 진입 링크 발견'),
+            ('account/index.html', '<a href="/games/avatar/">공방</a>', 'account/index.html: 비공개 아바타 공방 진입 링크 발견'),
+            ('account/index.html', '<a href="https://community.gracekingames.com/village/">마을</a>', 'account/index.html: 비공개 마을 진입 링크 발견'),
+        ]:
+            before = (self.root / relative).read_text()
+            self.write(relative, before + link)
+            self.assertIn(expected, self.launch_failures())
+            self.write(relative, before)
+        for relative, expected in [
+            ('games/avatar/index.html', 'games/avatar/: 비공개 시험판 아바타 공방 화면이 공개 경로에 있음 (preview/ 아래에 둬야 함)'),
+            ('village/index.html', 'village/: 비공개 시험판 마을 화면이 공개 경로에 있음 (preview/ 아래에 둬야 함)'),
+        ]:
+            self.write(relative, '<meta name="robots" content="noindex, nofollow"><main></main>')
+            self.assertIn(expected, self.launch_failures())
+            (self.root / relative).unlink()
+        self.assertEqual(self.launch_failures(), [])
+
+    def test_public_character_page_must_not_load_the_real_builder(self):
+        self.change('character/index.html', '<footer>', '<script type="module" src="/assets/character/character.js"></script><footer>')
+        self.assertIn('캐릭터 준비: 공개 기본값에 실제 만들기 스크립트가 연결됨', self.launch_failures())
+
+    def test_preview_screens_stay_out_of_pages_and_the_production_image(self):
+        self.write('_config.yml', 'exclude:\n  - reports\n')
+        self.assertIn('_config.yml: preview/ 를 GitHub Pages 게시에서 제외해야 함', self.launch_failures())
+        self.write('_config.yml', 'exclude:\n  - preview\n')
+        dockerignore = (self.root / '.dockerignore').read_text()
+        self.write('.dockerignore', dockerignore + '!preview/\n!preview/village/index.html\n')
+        self.assertIn('preview/: 비공개 시험판 화면이 운영 패키지에 들어감', self.launch_failures())
+        self.write('.dockerignore', dockerignore)
+        for relative in ('preview/games/avatar/index.html', 'preview/village/index.html'):
+            original = (self.root / relative).read_text()
+            (self.root / relative).unlink()
+            self.assertIn(f'시험판 화면 없음: {relative}', self.launch_failures())
+            self.write(relative, original.replace('noindex, nofollow', 'index'))
+            self.assertIn(f"시험판(preview/ 겹침) {relative.removeprefix('preview/')}: 비공개 도구의 검색 색인 제외 없음", SITE.verify(self.root).failures)
+            self.write(relative, original)
+        self.assertEqual(self.launch_failures(), [])
 
     def test_avatar_renderer_dependency_requires_docker_permission(self):
         self.write('assets/avatar/art/pose.js', 'export const pose = {};')
@@ -389,11 +452,27 @@ class StoreLaunchTests(unittest.TestCase):
             self.assertTrue(any('상단 네 탭' in failure for failure in self.launch_failures()))
             self.write(relative, original)
 
-    def test_character_requires_page_noindex_heading_script_and_login_link(self):
+    def test_character_requires_page_noindex_heading_and_both_links(self):
+        # 공개 기본값의 준비 안내 검사(main e5af891과 같다).
         relative = 'character/index.html'
         original = (self.root / relative).read_text()
         (self.root / relative).unlink()
         self.assertIn(f'필수 페이지 없음: {relative}', self.launch_failures())
+        for before, after, expected in [
+            ('content="noindex"', 'content="index"', 'noindex'),
+            ('<h1>캐릭터 만들기</h1>', '', '제목'),
+            ('모든 게임 둘러보기', '다른 문구', '모든 게임 둘러보기'),
+            ('커뮤니티 새 소식 보기', '다른 문구', '커뮤니티 새 소식 보기'),
+        ]:
+            self.write(relative, original.replace(before, after))
+            self.assertTrue(any(failure.startswith('캐릭터 준비:') and expected in failure for failure in self.launch_failures()))
+
+    def test_character_requires_page_noindex_heading_script_and_login_link(self):
+        # 실제 만들기 화면은 시험판 화면(preview/)에 있다. 겹침 통과가 같은 네 가지를 본다.
+        relative = 'preview/character/index.html'
+        original = (self.root / relative).read_text()
+        (self.root / relative).unlink()
+        self.assertIn(f'시험판 화면 없음: {relative}', self.launch_failures())
         for before, after, expected in [
             ('content="noindex"', 'content="index"', 'noindex'),
             ('<h1>나의 꼬마 모험가</h1>', '', '제목'),

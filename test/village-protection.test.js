@@ -121,7 +121,7 @@ test('Pages·다른 마을 출처는 API 시작 전 고정 출처로 이동하�
     assert.equal(window.gracekinCommunityRedirecting, expected);
     assert.deepEqual(redirects, expected ? ['https://community.gracekingames.com/village/?channel=2#test'] : []);
   }
-  const html = await readFile(new URL('../village/index.html', import.meta.url), 'utf8');
+  const html = await readFile(new URL('../preview/village/index.html', import.meta.url), 'utf8');
   assert.ok(html.indexOf('/assets/community/host.js') < html.indexOf('/assets/village/village.js'));
   const client = await readFile(new URL('../assets/village/village.js', import.meta.url), 'utf8');
   assert.match(client, /async function initialize\(\)\{\s*if\(window\.gracekinCommunityRedirecting\)return;/);

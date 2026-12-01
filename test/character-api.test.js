@@ -15,7 +15,8 @@ async function scenario(work, extra = {}) {
   const folder = await mkdtemp(join(tmpdir(), 'gracekin-character-')), mailbox = [];
   let time = Date.parse('2026-11-18T14:59:00Z');
   const headers = { 'fly-client-ip': `198.51.100.${nextIP++}` };
-  const options = { port: 0, dataDir: folder, now: () => time, mailer: async mail => mailbox.push(mail), grainRewardsStartTimer: false, trustFlyProxy: true, flyAppName: 'gracekin-games-community', rateLimit: { authMax: 150, writeMax: 300, readMax: 300 }, ...extra };
+  // 캐릭터 API는 비공개 시험판 설정에서만 열린다.
+  const options = { port: 0, privatePreview: true, dataDir: folder, now: () => time, mailer: async mail => mailbox.push(mail), grainRewardsStartTimer: false, trustFlyProxy: true, flyAppName: 'gracekin-games-community', rateLimit: { authMax: 150, writeMax: 300, readMax: 300 }, ...extra };
   let app = await startServer(options);
   const db = new DatabaseSync(join(folder, 'community.sqlite')); db.exec('PRAGMA foreign_keys=ON');
   const req = (path, options = {}) => rawRequest(app, path, { ...options, headers: { ...headers, ...options.headers } });

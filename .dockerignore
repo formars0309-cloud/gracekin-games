@@ -185,18 +185,15 @@ assets/brand/**
 !assets/brand/logo-300.webp
 !assets/brand/logo-600.png
 
-# 캐릭터 화면·공용 모델·그림·서버 모듈(준비 안내 쪽을 실제 화면으로 바꿈)
+# 캐릭터 준비 안내 화면·공용 모델·그림·서버 모듈(실제 만들기 화면은 preview/에 두고 이미지에 넣지 않는다)
 !character/
 !character/**
 !assets/character/
 !assets/character/**
 !server/character/
 !server/character/**
-# 캐릭터 만들기 공방, 계정 API, 렌더러와 게임 파일 내보내기
+# 캐릭터 만들기 공방의 계정 API, 렌더러와 게임 파일 내보내기(공방 화면은 preview/에 두고 이미지에 넣지 않는다)
 !server/avatar.js
-!games/avatar/
-games/avatar/**
-!games/avatar/index.html
 !assets/avatar/
 assets/avatar/**
 !assets/avatar/gamekit-zip.js
@@ -225,7 +222,7 @@ assets/avatar/art/**
 !assets/avatar/art/hair.js
 !assets/avatar/art/hair-tone.js
 
-# 비공개 마을 시험판의 서버·공용 맵·자체 호스팅 렌더러
+# 비공개 마을 시험판의 서버·공용 맵·자체 호스팅 렌더러(마을 화면은 preview/에 두고 이미지에 넣지 않는다)
 !server/village/
 server/village/**
 !server/village/index.js
@@ -234,9 +231,6 @@ server/village/**
 !server/village/filter.js
 !server/village/policy.js
 !server/village/villages.js
-!village/
-village/**
-!village/index.html
 !assets/village/
 assets/village/**
 !assets/village/village.js

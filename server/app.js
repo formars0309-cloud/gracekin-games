@@ -61,6 +61,22 @@ async function serveStatic(request, path, root) {
   }
 }
 
+// 비공개 시험판(캐릭터 만들기·아바타 공방·마을)은 이 컴퓨터에서만 여는 로컬 실행에서만 켠다.
+// 설정이 없으면 세 화면과 서버 경로는 닫혀 있고, 운영 모드·Fly 기계·바깥에서 닿는 주소에서는 켜지지 않는다.
+const LOOPBACK_HOSTS = new Set(['127.0.0.1', '::1', 'localhost']);
+const PREVIEW_ONLY_PAGES = /^\/(?:games\/avatar|village)(?:\/|$)/;
+const PREVIEW_ONLY_API = /^\/api\/(?:character|avatar|village|admin\/village)(?:\/|$)/;
+export const PRIVATE_PREVIEW_ERROR = 'PRIVATE_PREVIEW(비공개 시험판)는 운영 모드가 아닌 로컬 실행(127.0.0.1·localhost)에서만 켤 수 있습니다.';
+function privatePreviewSetting(options, { production, host, configuredURL }) {
+  const value = options.privatePreview ?? process.env.PRIVATE_PREVIEW;
+  if (value === undefined || value === false || ['', '0', 'false'].includes(value)) return false;
+  if (value !== true && !['1', 'true'].includes(value)) throw new Error('PRIVATE_PREVIEW 값은 1(켬) 또는 0(끔)으로 지정해 주세요.');
+  const urlHost = configuredURL ? new URL(configuredURL).hostname.replace(/^\[|\]$/g, '') : null;
+  // 시험 코드가 넘기는 flyAppName 옵션은 프록시 헤더 모의용이라 보지 않고, 실제 Fly 기계가 넣는 환경변수만 본다.
+  if (production || process.env.FLY_APP_NAME || !LOOPBACK_HOSTS.has(host) || (urlHost !== null && !LOOPBACK_HOSTS.has(urlHost))) throw new Error(PRIVATE_PREVIEW_ERROR);
+  return true;
+}
+
 function hardened(response) {
   if ((response.headers.get('content-type') || '').includes('application/json')) response.headers.set('cache-control', 'no-store');
   response.headers.set('x-content-type-options', 'nosniff');
@@ -87,6 +103,21 @@ export async function startServer(options = {}) {
     const url = new URL(configuredURL);
     if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.pathname !== '/' || url.search || url.hash || (production && url.protocol !== 'https:')) throw new Error('인증 서버 주소를 확인해 주세요. 운영 환경에는 HTTPS가 필요합니다.');
   }
+  const privatePreview = privatePreviewSetting(options, { production, host, configuredURL });
+  // 시험판 화면은 preview/ 아래에 공개 주소와 같은 경로로 둔다. 폴더가 없으면 공개 파일만 내보낸다.
+  const previewRoot = privatePreview ? await realpath(resolve(root, 'preview')).catch(() => null) : null;
+  async function servePage(request, path) {
+    if (!privatePreview) {
+      if (PREVIEW_ONLY_PAGES.test(path)) fail(404, 'NOT_FOUND', '페이지를 찾을 수 없습니다.');
+      return serveStatic(request, path, root);
+    }
+    if (previewRoot) {
+      try { return await serveStatic(request, path, previewRoot); } catch (error) { if (error?.status !== 404) throw error; }
+    }
+    return serveStatic(request, path, root);
+  }
+  // 시험판의 모든 응답에는 검색 차단 헤더를 붙인다.
+  const withPreviewHeaders = work => !privatePreview ? work : async request => { const response = await work(request); response.headers.set('x-robots-tag', 'noindex, nofollow'); return response; };
   // 이전 주소는 명시적으로 지정한 호스트만 허용하며 포트·URL·와일드카드는 받지 않습니다.
   const legacyHostsValue = options.legacyHosts ?? process.env.LEGACY_HOSTS ?? [];
   const legacyHostsList = typeof legacyHostsValue === 'string' ? legacyHostsValue.split(',').map(value => value.trim()).filter(Boolean) : legacyHostsValue;
@@ -198,7 +229,7 @@ export async function startServer(options = {}) {
     const characters = createCharacterService(db, { now: options.now });
     rewards = createGrainRewards(db, { characters, now: options.now, startTimer: options.grainRewardsStartTimer, onTimerError: () => { console.error('그레이스킨 코인 보상 자동 확정 실패: 저장소 상태를 확인해 주세요.'); } });
     const grainAdmin = createGrainAdmin(db, auth, { rewards, now: options.now, adminUserIds: options.adminUserIds ?? process.env.ADMIN_USER_IDS });
-    village = await createVillage({ server, db, auth, root: DEFAULT_ROOT, origin, legacyHosts, production, isAdmin: grainAdmin.isAdmin, now: options.now, trustFlyProxy, opensAt: options.villageOpensAt ?? process.env.VILLAGE_OPENS_AT });
+    village = await createVillage({ server, db, auth, root: DEFAULT_ROOT, origin, legacyHosts, production, isAdmin: grainAdmin.isAdmin, now: options.now, trustFlyProxy, opensAt: options.villageOpensAt ?? process.env.VILLAGE_OPENS_AT, open: privatePreview });
     accounts = createAccountService(db, auth, { origin, mailer, guardian, grain, rewards, socialProviders: social.providers, now: options.now, onDeliveryError: () => { const context = signupContext.getStore(); if (context) context.deliveryFailed = true; } });
     const community = createCommunity(db, auth, { rewards, isAdmin: grainAdmin.isAdmin, now: options.now });
     const accountSummary = createAccountSummary(db, auth, { origin });
@@ -209,7 +240,7 @@ export async function startServer(options = {}) {
     const oidcRoutes = createOidcRoutes({ auth, db, origin, secret, clients: oidcClients, limit });
     await oidcRoutes.seedClients();
     const socialRoutes = createSocialRoutes({ auth, db, origin, production, secret, grain, guardian, signupContext, limit, providers: social.providers, signupAvailable: Boolean(mailer) });
-    handler = toNodeHandler(async request => {
+    handler = toNodeHandler(withPreviewHeaders(async request => {
       try {
         const url = new URL(request.url), path = url.pathname;
         if (request.headers.get('host') !== allowedHost) fail(403, 'INVALID_HOST', '허용되지 않은 접속 주소입니다.');
@@ -222,7 +253,8 @@ export async function startServer(options = {}) {
         if (raceResponse) return hardened(raceResponse);
         const extended = await oidcRoutes.handle(request, url) ?? await socialRoutes.handle(request, url);
         if (extended) return hardened(extended);
-        if (!path.startsWith('/api/')) return hardened(await serveStatic(request, safePath(path), root));
+        if (!path.startsWith('/api/')) return hardened(await servePage(request, safePath(path)));
+        if (!privatePreview && PREVIEW_ONLY_API.test(path)) fail(404, 'NOT_FOUND', '요청한 내용을 찾을 수 없습니다.');
         if (path === '/api/account/summary') return hardened(await accountSummary(request, url, () => limit(request.headers.get(CLIENT_IP_HEADER), path, request.method)));
         limit(request.headers.get(CLIENT_IP_HEADER), path, request.method);
         if (['POST', 'PATCH', 'DELETE', 'PUT'].includes(request.method)) {
@@ -282,9 +314,9 @@ export async function startServer(options = {}) {
         if (path.startsWith('/api/community/')) return hardened(await community(request, url));
         fail(404, 'NOT_FOUND', '요청한 내용을 찾을 수 없습니다.');
       } catch (error) { return hardened(errorResponse(error)); }
-    });
+    }));
     return {
-      server, origin, port: address.port,
+      server, origin, port: address.port, privatePreview,
       async close() {
         clearInterval(cleanupTimer);
         slimeRace?.close();

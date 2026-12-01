@@ -20,7 +20,8 @@ export async function scenario(callback, options = {}) {
   const folder = await mkdtemp(join(tmpdir(), 'gracekin-village-')), mailbox = [], sockets = [];
   // 시행일 시험이 실행 날짜에 따라 달라지지 않도록 기준 시각을 고정합니다.
   let app, db, time = options.initialTime ?? Date.parse('2026-11-28T12:00:00+09:00');
-  const startOptions = { port: 0, dataDir: folder, secret: fixtureKey, mailer: async mail => mailbox.push(mail), now: () => time, trustFlyProxy: true, flyAppName: 'gracekin-games-community',
+  // 마을은 비공개 시험판 설정에서만 열린다.
+  const startOptions = { port: 0, privatePreview: true, dataDir: folder, secret: fixtureKey, mailer: async mail => mailbox.push(mail), now: () => time, trustFlyProxy: true, flyAppName: 'gracekin-games-community',
     guardianReplyTo: 'guardian@example.test', villageOpensAt: '2000-01-01T00:00:00Z', rateLimit: { authMax: 500, readMax: 5000, writeMax: 5000 }, ...options };
   try {
     app = await startServer(startOptions);

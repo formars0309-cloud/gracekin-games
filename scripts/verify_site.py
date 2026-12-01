@@ -12,15 +12,26 @@ import argparse
 import hashlib
 from html.parser import HTMLParser
 import json
+import os
 from pathlib import Path
 import re
 import shlex
+import shutil
 import sys
+import tempfile
 from urllib.parse import unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 # 국내 등급분류 전까지 웹 플레이 진입을 닫는다(2026-11-21). 다시 열려면 True로 바꾸고 games/*/index.html 단추를 되돌린다.
 WEB_ENTRY_OPEN = False
+# 캐릭터 만들기·아바타 공방·마을은 비공개 시험판이다. 화면은 preview/ 아래에 공개 주소와 같은 경로로 두고,
+# 공개 경로(설정 없이 띄운 서버·GitHub Pages·운영 이미지)에는 main과 같은 준비 안내만 둔다.
+# 시험판 서버(PRIVATE_PREVIEW=1, 로컬 실행 전용)는 preview/ 파일을 같은 주소로 먼저 내보낸다.
+PREVIEW_DIR = 'preview'
+PREVIEW_SCREENS = ('character/index.html', 'games/avatar/index.html', 'village/index.html')
+PREVIEW_ONLY_FOLDERS = {'games/avatar': '아바타 공방', 'village': '마을'}
+# 겹침 트리를 만들 때 공개 화면 검사와 무관한 폴더는 옮기지 않는다.
+OVERLAY_SKIP = frozenset({'.git', '.data', '.handoff', 'node_modules', 'reports', 'docs', 'test', 'tests', PREVIEW_DIR})
 GAME_URLS = {
     'slimeline': 'https://slimeline.gracekingames.com/',
     'gyeongguk': 'https://gyeongguk.gracekingames.com/',
@@ -54,11 +65,25 @@ class Report:
         self.failures: list[str] = []
         self.checks = 0
         self.pages = 0
+        self.preview_pages = 0
 
     def check(self, condition: bool, description: str) -> None:
         self.checks += 1
         if not condition:
             self.failures.append(description)
+
+
+class PreviewReport:
+    """비공개 시험판 겹침 트리의 검사 결과를 본 보고서에 '시험판' 머리말로 모은다."""
+
+    def __init__(self, base: Report):
+        self.base = base
+        self.pages = 0
+
+    def check(self, condition: bool, description: str) -> None:
+        self.base.checks += 1
+        if not condition:
+            self.base.failures.append(f'시험판({PREVIEW_DIR}/ 겹침) {description}')
 
 
 class Page(HTMLParser):
@@ -523,9 +548,61 @@ def docker_copy_roots(source: str) -> set[str]:
     return copied
 
 
+def link_or_copy(source, target) -> None:
+    try:
+        os.link(source, target)
+    except OSError:
+        shutil.copy2(source, target)
+
+
+def build_preview_overlay(root: Path, overlay: Path) -> frozenset[str]:
+    """공개 트리에 preview/를 같은 경로로 덮어쓴 임시 트리를 만든다. 시험판 서버가 내보내는 모습과 같다."""
+    overlay.mkdir()
+    for entry in sorted(root.iterdir()):
+        if entry.name in OVERLAY_SKIP or (entry.name.startswith('.') and entry.name != '.dockerignore'):
+            continue
+        if entry.is_dir():
+            shutil.copytree(entry, overlay / entry.name, copy_function=link_or_copy, symlinks=True)
+        elif entry.is_file():
+            link_or_copy(entry, overlay / entry.name)
+    staged = set()
+    for source in sorted((root / PREVIEW_DIR).rglob('*')):
+        relative = source.relative_to(root / PREVIEW_DIR)
+        target = overlay / relative
+        if source.is_dir():
+            target.mkdir(parents=True, exist_ok=True)
+            staged.add(relative.as_posix() + '/')
+        elif source.is_file():
+            target.parent.mkdir(parents=True, exist_ok=True)
+            # 공개 파일과 이어진 링크를 끊고 시험판 파일로 바꾼다(원본에 쓰지 않는다).
+            target.unlink(missing_ok=True)
+            link_or_copy(source, target)
+            staged.add(relative.as_posix())
+    return frozenset(staged)
+
+
 def verify(root: Path) -> Report:
+    """공개 기본값이 닫혀 있는지 검사하고, preview/가 있으면 시험판 겹침 트리에서 세 화면이 열리는지도 검사한다."""
     root = root.resolve()
     report = Report()
+    verify_tree(root, report)
+    server = root / 'server/app.js'
+    staged_root = root / PREVIEW_DIR
+    if server.is_file() and 'privatePreview' in server.read_text():
+        report.check(staged_root.is_dir(), f'시험판 화면 폴더 없음: {PREVIEW_DIR}/')
+    if staged_root.is_dir():
+        for screen in PREVIEW_SCREENS:
+            report.check((staged_root / screen).is_file(), f'시험판 화면 없음: {PREVIEW_DIR}/{screen}')
+        with tempfile.TemporaryDirectory(prefix='gracekin-preview-') as folder:
+            overlay = Path(folder).resolve() / 'site'
+            staged = PreviewReport(report)
+            verify_tree(overlay, staged, preview=True, preview_allowed=build_preview_overlay(root, overlay))
+            report.preview_pages = staged.pages
+    return report
+
+
+def verify_tree(root: Path, report, *, preview: bool = False, preview_allowed: frozenset[str] = frozenset()) -> None:
+    """한 트리를 검사한다. preview=False는 공개 기본값(세 화면이 닫힘), True는 시험판 겹침 트리(세 화면이 열림)다."""
     check = report.check
     dockerignore = root / '.dockerignore'
     check(dockerignore.is_file(), '운영 패키지 허용 목록 없음')
@@ -543,8 +620,21 @@ def verify(root: Path) -> Report:
         check(path in copied or '.' in copied, f'{path}: Dockerfile COPY에서 운영 경로 누락')
     for path in sorted((root / 'server').rglob('*.js')):
         check(docker_allows(path.relative_to(root), docker_allowed), f'{path.relative_to(root)}: 운영 패키지에서 서버 파일 누락')
-    required = [root / 'index.html', root / 'games/index.html', root / 'privacy/index.html', root / 'character/index.html', root / 'community/index.html', root / 'community/privacy/index.html', root / 'community/terms/index.html', root / 'community/account-deletion/index.html', root / 'account/index.html', root / 'account/admin/index.html', root / 'community/bug-report/index.html', root / 'village/index.html'] + [root / f'games/{game}/index.html' for game in GAME_URLS]
-    required.append(root / 'games/avatar/index.html')
+    if preview:
+        # 시험판 화면은 운영 패키지에 넣지 않는다. 겹침 트리 안의 링크 검사에서만 있는 파일로 본다.
+        docker_allowed |= preview_allowed
+    else:
+        for folder, label in PREVIEW_ONLY_FOLDERS.items():
+            check(not any((root / folder).glob('**/*.html')), f'{folder}/: 비공개 시험판 {label} 화면이 공개 경로에 있음 ({PREVIEW_DIR}/ 아래에 둬야 함)')
+        check(PREVIEW_DIR not in copied and not any(path.rstrip('/') == PREVIEW_DIR or path.startswith(PREVIEW_DIR + '/') for path in docker_allowed),
+              f'{PREVIEW_DIR}/: 비공개 시험판 화면이 운영 패키지에 들어감')
+        if (root / PREVIEW_DIR).is_dir():
+            config = root / '_config.yml'
+            excluded = set(re.findall(r'^\s*-\s*["\']?([^"\'#\n]+?)["\']?\s*$', config.read_text(), re.M)) if config.is_file() else set()
+            check(PREVIEW_DIR in excluded, f'_config.yml: {PREVIEW_DIR}/ 를 GitHub Pages 게시에서 제외해야 함')
+    required = [root / 'index.html', root / 'games/index.html', root / 'privacy/index.html', root / 'character/index.html', root / 'community/index.html', root / 'community/privacy/index.html', root / 'community/terms/index.html', root / 'community/account-deletion/index.html', root / 'account/index.html', root / 'account/admin/index.html', root / 'community/bug-report/index.html'] + [root / f'games/{game}/index.html' for game in GAME_URLS]
+    if preview:
+        required += [root / 'village/index.html', root / 'games/avatar/index.html']
     for path in sorted((root / 'assets/avatar').rglob('*')):
         if path.is_file():
             check(docker_allows(path.relative_to(root), docker_allowed), f'{path.relative_to(root)}: 공방 자산의 운영 패키지 허용 누락')
@@ -575,7 +665,7 @@ def verify(root: Path) -> Report:
         rel = path.relative_to(root)
         check(not page.errors, f'{rel}: HTML 구조 오류 ({"; ".join(page.errors)})')
         scripts = [attrs for tag, attrs in page.tags if tag == 'script' and attrs.get('src') == 'https://cloud.umami.is/script.js']
-        if path.is_relative_to(root / 'account') or path.is_relative_to(root / 'character') or path.is_relative_to(root / 'village') or path == root / 'community/bug-report/index.html':
+        if path.is_relative_to(root / 'account') or (preview and path.is_relative_to(root / 'character')) or path.is_relative_to(root / 'village') or path == root / 'community/bug-report/index.html':
             check(not scripts, f'{rel}: 계정·비공개 제보 화면에 외부 통계 스크립트가 있음')
             external_scripts = [attrs for tag, attrs in page.tags if tag == 'script' and urlsplit(attrs.get('src', '')).netloc]
             check(not external_scripts, f'{rel}: 계정·비공개 제보 화면에 외부 스크립트가 있음')
@@ -675,9 +765,20 @@ def verify(root: Path) -> Report:
               f'{relative}: 현재 페이지 탭 표시 불일치')
         logos = [attrs for tag, attrs in page.tags if tag == 'img' and attrs.get('alt') == 'Gracekin Games']
         check(len(logos) == 1 and logos[0].get('src') == '/assets/brand/logo-600.png', f'{relative}: 새 영문 로고 누락')
-    # 준비 안내 쪽(598ae07)을 캐릭터 구현 계약의 실제 만들기 화면으로 바꿨다. 머리말·바닥글·noindex 규칙은 그대로 둔다.
+    # 공개 기본값의 /character/는 main과 같은 준비 안내다(대문 단추가 이리로 온다).
+    # 시험판 겹침 트리에서는 캐릭터 구현 계약의 실제 만들기 화면이다. 머리말·바닥글·noindex 규칙은 둘이 같다.
     character = pages.get(root / 'character/index.html')
-    if character:
+    if character and not preview:
+        check(any(tag == 'meta' and attrs.get('name') == 'robots' and attrs.get('content') == 'noindex'
+                  for tag, attrs in character.tags), '캐릭터 준비: noindex 누락')
+        check(len(character.headings) == 1 and character.headings[0]['text'].strip() == '캐릭터 만들기',
+              '캐릭터 준비: 제목 불일치')
+        for label, href in [('모든 게임 둘러보기', '/games/'), ('커뮤니티 새 소식 보기', 'https://community.gracekingames.com/community/')]:
+            check(any(link.get('href') == href and link['text'].strip() == label for link in character.links),
+                  f'캐릭터 준비: {label} 링크 누락')
+        check(not any(tag == 'script' and urlsplit(attrs.get('src', '')).path.startswith('/assets/character/') for tag, attrs in character.tags),
+              '캐릭터 준비: 공개 기본값에 실제 만들기 스크립트가 연결됨')
+    if character and preview:
         check(any(tag == 'meta' and attrs.get('name') == 'robots' and attrs.get('content') == 'noindex'
                   for tag, attrs in character.tags), '캐릭터 화면: noindex 누락')
         check(len(character.headings) == 1 and character.headings[0]['text'].strip() == '나의 꼬마 모험가',
@@ -689,10 +790,15 @@ def verify(root: Path) -> Report:
 
     catalog = pages.get(root / 'games/index.html')
     if catalog:
-        # 아바타 공방 진입은 대문의 게임 목록과 함께 이 화면으로 옮겼다(대문은 단추 하나만 둔다).
+        # 아바타 공방 진입은 시험판 게임 목록에만 둔다(대문은 단추 하나만 둔다). 공개 기본값의 게임 목록에는 없어야 한다.
         avatar_links = [link for link in catalog.links if link.get('data-umami-event') == 'homepage-avatar']
-        check(len(avatar_links) == 1 and avatar_links[0].get('href') == '/games/avatar/'
-              and '캐릭터 만들기' in avatar_links[0]['text'], '게임 목록: 캐릭터 만들기 진입 링크 누락 또는 대상 불일치')
+        if preview:
+            check(len(avatar_links) == 1 and avatar_links[0].get('href') == '/games/avatar/'
+                  and '캐릭터 만들기' in avatar_links[0]['text'], '게임 목록: 캐릭터 만들기 진입 링크 누락 또는 대상 불일치')
+            # 링크는 문구만 두고 화살표 같은 장식 글자를 두지 않는다.
+            check(not any(re.search(r'[→▸›»➜➔]', link['text']) for link in avatar_links), '게임 목록: 캐릭터 만들기 진입 링크에 화살표 장식이 있음')
+        else:
+            check(not avatar_links, '게임 목록: 공개 기본값에 캐릭터 만들기 공방 진입 링크가 있음')
         for game, url in GAME_URLS.items():
             links = [link for link in catalog.links if link.get('href') == f'/games/{game}/']
             check(len(links) == 2 and {link.get('data-umami-event-from') for link in links} == {'card-image', 'card-button'}, f'게임 목록: {game} 게임 소개 진입 위치·개수 불일치')
@@ -752,7 +858,7 @@ def verify(root: Path) -> Report:
             links = page.footer_links if relative in {'index.html', 'games/index.html', 'privacy/index.html', 'character/index.html'} else page.links
             check(any(link.get('href') in deletion_urls for link in links), f'{relative}: 계정 삭제 안내 링크 없음' + (' (바닥글)' if relative == 'index.html' else ''))
 
-    for private_path in ('account/admin/index.html', 'community/bug-report/index.html', 'village/index.html'):
+    for private_path in ('account/admin/index.html', 'community/bug-report/index.html', 'village/index.html', 'games/avatar/index.html'):
         private_page = pages.get(root / private_path)
         if private_page:
             check(any(tag == 'meta' and attrs.get('name') == 'robots' and 'noindex' in attrs.get('content', '') for tag, attrs in private_page.tags), f'{private_path}: 비공개 도구의 검색 색인 제외 없음')
@@ -820,19 +926,23 @@ def verify(root: Path) -> Report:
         vendor = root / relative
         check(vendor.is_file() and hashlib.sha256(vendor.read_bytes()).hexdigest() == digest, f'{relative}: 검토한 Phaser 3.90.0 배포물·라이선스 해시 불일치')
         check(docker_allows(Path(relative), docker_allowed), f'{relative}: 운영 패키지에서 배포물·라이선스 누락')
-    for page in (home, catalog):
-        if page:
-            def is_village_link(href: str) -> bool:
-                path = unquote(urlsplit(href).path)
-                if path == '/village' or path.startswith('/village/'):
-                    return True
-                try:
-                    target = local_target(root, page.path, href)
-                except ValueError:
-                    return False
-                return bool(target and target[0].is_relative_to(root / 'village'))
-            check(not any(is_village_link(link.get('href', '')) for link in page.links), f'{page.path.relative_to(root)}: 비공개 마을 진입 링크 발견')
-    return report
+    # 시험판에서도 대문과 게임 목록에는 마을 진입 링크를 두지 않는다.
+    # 공개 기본값에서는 모든 화면에서 마을·공방으로 가는 링크(다른 호스트 주소 포함)를 막는다.
+    guarded = [page for page in (home, catalog) if page] if preview else list(pages.values())
+    for page in guarded:
+        def enters(href: str, folder: str) -> bool:
+            path = unquote(urlsplit(href).path)
+            if path == '/' + folder or path.startswith(f'/{folder}/'):
+                return True
+            try:
+                target = local_target(root, page.path, href)
+            except ValueError:
+                return False
+            return bool(target and target[0].is_relative_to(root / folder))
+        for folder, label in PREVIEW_ONLY_FOLDERS.items():
+            if preview and folder != 'village':
+                continue
+            check(not any(enters(link.get('href', ''), folder) for link in page.links), f'{page.path.relative_to(root)}: 비공개 {label} 진입 링크 발견')
 
 
 def main(argv=None) -> int:
@@ -845,7 +955,7 @@ def main(argv=None) -> int:
         for failure in report.failures:
             print(f'- {failure}')
         return 1
-    print(f'검증 통과: {report.checks}개 확인, {report.pages}개 페이지')
+    print(f'검증 통과: {report.checks}개 확인, {report.pages}개 페이지' + (f' (공개 기본값 닫힘 + 시험판 겹침 {report.preview_pages}개 페이지 열림)' if report.preview_pages else ''))
     return 0
 
 

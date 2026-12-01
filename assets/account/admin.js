@@ -4,6 +4,8 @@
   if (window.gracekinCommunityRedirecting) return;
   const { byId, make, request, message, busy, field, formatDate, detail } = window.grainTools;
   let authorized = false, generation = 0;
+  // 마을 신고 구역은 비공개 시험판 화면(preview/account/admin/)에만 있다.
+  const villageOpen = Boolean(byId('village-section'));
   const eligibility = { eligible: '보상 가능', unverified: '이메일 미확인', under14: '만 14세 미만 · 보상 제외', suspended: '보상 정지' };
   const reasonField = () => field('조치 사유', 'reason', { required: true, minLength: 2, maxLength: 1000, multiline: true });
   const idField = (label, name) => field(label, name, { required: true, maxLength: name === 'slug' ? 80 : 128 });
@@ -16,7 +18,7 @@
   }
   function clear() {
     authorized = false; generation++; byId('admin-content').hidden = true;
-    for (const id of ['admin-reports', 'admin-hidden', 'admin-users', 'admin-bugs', 'admin-events', 'admin-issues', 'admin-village-reports', 'admin-village-mutes']) byId(id).replaceChildren();
+    for (const id of ['admin-reports', 'admin-hidden', 'admin-users', 'admin-bugs', 'admin-events', 'admin-issues', 'admin-village-reports', 'admin-village-mutes']) byId(id)?.replaceChildren();
     for (const form of byId('admin-content').querySelectorAll('form')) form.reset();
     for (const node of byId('admin-content').querySelectorAll('.tool-result')) message(node, '');
   }
@@ -103,7 +105,7 @@
       }
     } catch (error) { if (!denied(error)) message(status, error.message, true); }
   }
-  formFor(byId('village-mute-slot'), { fields: [idField('대상 회원 ID', 'targetId'), field('채팅 금지 시간 (분, 0은 해제)', 'durationMinutes', { type: 'number', required: true, min: 0, max: 10080, step: 1 }), field('조치 사유', 'reason', { required: true, minLength: 2, maxLength: 500, multiline: true })], label: '마을 채팅 제한 저장', path: '/admin/village/mutes', transform: data => ({ ...data, durationMinutes: Number(data.durationMinutes) }), success: response => `${response.mute.villageName}의 채팅 제한을 저장했어요.`, refresh: () => load('village') });
+  if (villageOpen) formFor(byId('village-mute-slot'), { fields: [idField('대상 회원 ID', 'targetId'), field('채팅 금지 시간 (분, 0은 해제)', 'durationMinutes', { type: 'number', required: true, min: 0, max: 10080, step: 1 }), field('조치 사유', 'reason', { required: true, minLength: 2, maxLength: 500, multiline: true })], label: '마을 채팅 제한 저장', path: '/admin/village/mutes', transform: data => ({ ...data, durationMinutes: Number(data.durationMinutes) }), success: response => `${response.mute.villageName}의 채팅 제한을 저장했어요.`, refresh: () => load('village') });
   formFor(byId('content-form-slot'), { fields: [typeField(), idField('대상 글·댓글 ID', 'targetId'), hiddenField(), reasonField()], label: '숨김 상태 저장', path: '/admin/content', transform: data => ({ ...data, hidden: data.hidden === 'true' }), success: () => '숨김 상태를 저장했어요.', refresh: () => load('hidden') });
   formFor(byId('issue-form-slot'), { fields: [field('공개 제목', 'title', { required: true, minLength: 2, maxLength: 100 }), field('공개 요약', 'summary', { required: true, minLength: 10, maxLength: 2000, multiline: true }), field('공개 상태', 'status', { choices: ['확인 중', '수정 중', '수정 완료'].map(value => [value, value]) }), reasonField()], label: '알려진 문제 등록', path: '/admin/known-issues', success: () => '알려진 문제를 등록했어요. 공개 제보 창구의 목록에서 확인할 수 있어요.', refresh: () => load('issues') });
   formFor(byId('best-form-slot'), { fields: [idField('선정할 글 ID', 'postId'), reasonField()], label: '우수 글 선정·보상', path: '/admin/best-post', success: response => response.awarded ? '우수 글로 선정하고 3,000 그레이스킨 코인을 지급했어요.' : response.duplicate ? '이미 우수 글 보상을 받은 글이에요. 추가 지급하지 않았어요.' : `선정 요청을 처리했어요. 보상 자격: ${eligibility[response.rewardEligibility] || '확인 필요'}. 추가 지급하지 않았어요.` });
@@ -126,7 +128,7 @@
   for (const button of document.querySelectorAll('[data-refresh]')) button.addEventListener('click', async () => { button.disabled = true; try { await load(button.dataset.refresh); } finally { button.disabled = false; } });
   async function session() {
     clear(); byId('admin-retry').disabled = true; message(byId('admin-session'), '운영 권한을 확인하고 있어요.');
-    try { const data = await request('/admin/session'); if (data.admin !== true) { message(byId('admin-session'), '운영자만 이용할 수 있어요.'); return; } authorized = true; byId('admin-content').hidden = false; message(byId('admin-session'), '운영 권한을 확인했어요.'); await Promise.all(['reports', 'hidden', 'bugs', 'events', 'issues', 'village'].map(load)); }
+    try { const data = await request('/admin/session'); if (data.admin !== true) { message(byId('admin-session'), '운영자만 이용할 수 있어요.'); return; } authorized = true; byId('admin-content').hidden = false; message(byId('admin-session'), '운영 권한을 확인했어요.'); await Promise.all(['reports', 'hidden', 'bugs', 'events', 'issues', ...(villageOpen ? ['village'] : [])].map(load)); }
     catch (error) { if (!denied(error)) message(byId('admin-session'), error.message, true); }
     finally { byId('admin-retry').disabled = false; }
   }
