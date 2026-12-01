@@ -9,7 +9,8 @@
   "scripts": {
     "start": "node --env-file-if-exists=.env server/index.js",
     "test": "node --test test/*.test.js",
-    "verify": "npm test"
+    "verify": "npm test",
+    "preview": "PRIVATE_PREVIEW=1 DATA_DIR=.data/preview PORT=${PORT:-8790} node scripts/dev-server.mjs"
   },
   "dependencies": {
     "@better-auth/oauth-provider": "1.7.10",

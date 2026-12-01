@@ -115,6 +115,8 @@ async function start() {
     const focusLabel = active?.getAttribute('aria-label');
     byId('wizard').hidden = state.mode === 'member'; byId('member-view').hidden = state.mode !== 'member';
     byId('step-list').hidden = state.mode === 'member';
+    // 시험판 화면에만 있는 '이어서 해 볼 것' 길잡이는 저장한 회원 화면에서 보인다.
+    const next = document.getElementById('character-next'); if (next) next.hidden = state.mode !== 'member';
     byId('preview-caption').textContent = summary();
     byId('nickname').textContent = user ? `${user.name}님의 모험가` : '아직 이름 없는, 나의 모험가';
     byId('draft-note').hidden = state.mode !== 'create';

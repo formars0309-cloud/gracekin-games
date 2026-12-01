@@ -60,10 +60,12 @@ test('공개 기본값: 설정 없이 띄운 서버에서는 캐릭터 만들기
   // 닫힌 기능과 무관한 기존 경로는 그대로 응답한다.
   assert.equal((await request(app, '/health')).status, 200);
   assert.equal((await request(app, '/api/account/session', { cookie })).status, 200);
+  const foreign = await request(app, '/', { headers: { host: 'unknown.example.test' } });
+  assert.equal(foreign.status, 403); assert.equal(foreign.headers['x-robots-tag'], undefined);
 });
 
 test('비공개 시험판 설정: 세 화면과 서버 경로가 열리고 모든 응답에 검색 차단 헤더가 붙는다', async t => {
-  const { app, cookie } = await scenario(t, { privatePreview: true });
+  const { app, cookie } = await scenario(t, { privatePreview: true, legacyHosts: ['legacy.example.test'] });
   assert.equal(app.privatePreview, true);
   const pages = {};
   for (const path of ['/', '/games/', '/account/', '/account/admin/', ...PAGES]) {
@@ -88,6 +90,11 @@ test('비공개 시험판 설정: 세 화면과 서버 경로가 열리고 모�
   for (const path of ['/api/character/me', '/api/avatar/me', '/api/village/session', '/api/village/map']) assert.equal((await request(app, path, { cookie })).status, 200, path);
   assert.equal((await request(app, '/api/admin/village/reports', { cookie })).status, 403);
   for (const path of ['/health', '/api/no-such-path', '/assets/character/model.js']) assert.equal((await request(app, path)).headers['x-robots-tag'], 'noindex, nofollow', path);
+  // 처리기 앞에서 돌려보내는 호스트 확인 응답(이전 주소 301, 등록하지 않은 주소 403)에도 붙는다.
+  const moved = await request(app, '/games/avatar/', { headers: { host: 'legacy.example.test' } });
+  assert.equal(moved.status, 301); assert.equal(moved.headers.location, `${app.origin}/games/avatar/`); assert.equal(moved.headers['x-robots-tag'], 'noindex, nofollow');
+  const foreign = await request(app, '/games/avatar/', { headers: { host: 'unknown.example.test' } });
+  assert.equal(foreign.status, 403); assert.equal(foreign.headers['x-robots-tag'], 'noindex, nofollow');
   assert.equal(await socketResult(app, cookie), 'welcome');
 });
 

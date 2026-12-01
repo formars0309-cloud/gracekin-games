@@ -115,6 +115,8 @@ legend { padding: 0; margin-bottom: 6px; }
 .save-copy { flex: 1 1 260px; }
 .save-copy p { margin-top: 4px; }
 .save-actions, #draft-actions, #conflict-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+/* 시험판 공방의 '마을로 가기' 링크도 옆 단추와 같은 높이·가운데 맞춤으로 둔다. */
+#go-village { display: inline-flex; justify-content: center; align-items: center; }
 .save-strip .gold, .gold { display: inline-flex; justify-content: center; align-items: center; gap: 4px; background: #eac68a; color: #243237; border-color: #eac68a; font-weight: 600; }
 .save-strip #draft-actions, .save-strip #conflict-actions { width: 100%; border-top: 1px solid #657568; padding-top: 13px; font-size: .85rem; }
 .notice { padding: 10px 0; font-size: .85rem; color: #e4c994; }

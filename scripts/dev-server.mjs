@@ -3,6 +3,7 @@
 //   OIDC_CLIENTS='[...]' node scripts/dev-server.mjs
 // 캐릭터 만들기·아바타 공방·마을 비공개 시험판까지 보려면 PRIVATE_PREVIEW=1을 붙인다(기본값은 닫힘).
 //   PRIVATE_PREVIEW=1 node scripts/dev-server.mjs
+// 시험판은 npm run preview 한 줄로도 띄운다(데이터는 .data/preview, 주소는 http://127.0.0.1:8790).
 import http from 'node:http';
 import { startServer } from '../server/app.js';
 
@@ -39,6 +40,7 @@ try {
   app = await startServer({ mailer, guardianReplyTo: 'local-guardian@example.test', port: process.env.PORT ?? 8766, host });
   console.log(`로컬 공통 계정 서버: ${app.origin}`);
   console.log(app.privatePreview ? '비공개 시험판 켜짐: /character/ · /games/avatar/ · /village/ 가 이 컴퓨터에서만 열립니다.' : '비공개 시험판 꺼짐: 캐릭터 만들기·아바타 공방·마을은 닫혀 있습니다(PRIVATE_PREVIEW=1로 켬).');
+  if (app.privatePreview) console.log(`시험판 시작 화면: ${app.origin}/character/  (끄려면 Ctrl+C)`);
   console.log(`발견 문서: ${app.origin}/.well-known/openid-configuration`);
   for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, async () => { await app.close(); process.exit(0); });
 } catch (error) {

@@ -116,7 +116,8 @@ export async function startServer(options = {}) {
     }
     return serveStatic(request, path, root);
   }
-  // 시험판의 모든 응답에는 검색 차단 헤더를 붙인다.
+  // 시험판의 모든 응답에는 검색 차단 헤더를 붙인다. 처리기 앞에서 돌려보내는 호스트 확인(301·403)과 준비 중(503) 응답도 같다.
+  const previewHeaders = privatePreview ? { 'x-robots-tag': 'noindex, nofollow' } : {};
   const withPreviewHeaders = work => !privatePreview ? work : async request => { const response = await work(request); response.headers.set('x-robots-tag', 'noindex, nofollow'); return response; };
   // 이전 주소는 명시적으로 지정한 호스트만 허용하며 포트·URL·와일드카드는 받지 않습니다.
   const legacyHostsValue = options.legacyHosts ?? process.env.LEGACY_HOSTS ?? [];
@@ -135,13 +136,13 @@ export async function startServer(options = {}) {
     try {
       // OIDC 발견 문서는 표준 경로가 점으로 시작하므로 이 한 경로만 정확히 일치할 때 허용합니다.
       const path = (req.url || '/').split('?')[0] === OIDC_DISCOVERY_PATH ? OIDC_DISCOVERY_PATH : safePath(req.url || '/');
-      if (!handler) { res.writeHead(503); res.end(); return; }
+      if (!handler) { res.writeHead(503, previewHeaders); res.end(); return; }
       // Fetch 어댑터의 URL 정규화 전에 실제 Host로 판정합니다. 전달 헤더는 이 경계에 관여하지 않습니다.
       if (req.headers.host !== allowedHost) {
         if (!legacyHosts.has(req.headers.host) || !['GET', 'HEAD'].includes(req.method) || path === '/api' || path.startsWith('/api/')) fail(403, 'INVALID_HOST', '허용되지 않은 접속 주소입니다.');
         // 출처는 서버 설정으로 고정하고 검증한 원시 경로·쿼리를 그대로 붙여 보존합니다.
         const response = hardened(new Response(null, { status: 301, headers: { location: `${origin}${req.url || '/'}` } }));
-        res.writeHead(response.status, Object.fromEntries(response.headers));
+        res.writeHead(response.status, { ...Object.fromEntries(response.headers), ...previewHeaders });
         res.end();
         return;
       }
@@ -152,7 +153,7 @@ export async function startServer(options = {}) {
       void handler(req, res).catch(() => { if (!res.headersSent) { res.writeHead(500, { 'content-type': 'application/json; charset=utf-8' }); res.end(JSON.stringify({ error: { code: 'INTERNAL_ERROR', message: '요청을 처리하지 못했습니다.' } })); } else res.end(); });
     } catch (error) {
       const response = errorResponse(error);
-      res.writeHead(response.status, Object.fromEntries(response.headers));
+      res.writeHead(response.status, { ...Object.fromEntries(response.headers), ...previewHeaders });
       void response.text().then(body => res.end(body));
     }
   });
