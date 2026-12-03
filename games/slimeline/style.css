@@ -226,6 +226,12 @@ h1 img{
   text-align:center;
   color:#fff7ff
 }
+a.button-store{
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  text-decoration:none
+}
 .button.is-pending{
   opacity:.7;
   cursor:default;
